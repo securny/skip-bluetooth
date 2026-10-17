@@ -130,9 +130,10 @@ internal class BleGattCallback: BluetoothGattCallback {
     }
 
     // Android 12 and older (API < 33) know only the deprecated callbacks without a `value`
-    // parameter and never call the overloads above and below; the stack puts the value on
-    // the attribute before calling them. API 33+ calls only the new overloads, so each
-    // event is delivered once on every release.
+    // parameter and never call the overloads above and below; they expect the value on the
+    // attribute (for reads only when the status is success, otherwise the attribute keeps
+    // its previous value). API 33+ calls only the new overloads, so each event is
+    // delivered once on every release.
     override func onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, state: Int) {
         onCharacteristicRead(gatt, characteristic, characteristic.value ?? ByteArray(0), state)
     }

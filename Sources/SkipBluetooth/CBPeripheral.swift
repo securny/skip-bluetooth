@@ -7,6 +7,7 @@ import Foundation
 import android.bluetooth.le.__
 import android.bluetooth.__
 import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothStatusCodes
 import android.os.Build
 
 public enum CBPeripheralState : Int, @unchecked Sendable {
@@ -267,7 +268,10 @@ open class CBPeripheral: CBPeer {
         // calling it on Android 12 and older throws NoSuchMethodError and kills the process.
         // Older releases take the value and write type from the characteristic itself.
         if Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU {
-            gatt?.writeCharacteristic(characteristic.kotlin(), data.kotlin(), type.rawValue)
+            let status = gatt?.writeCharacteristic(characteristic.kotlin(), data.kotlin(), type.rawValue)
+            if status != BluetoothStatusCodes.SUCCESS {
+                logger.warning("CBPeripheral.writeValue: write could not be issued, status \(status)")
+            }
         } else {
             let platformCharacteristic = characteristic.kotlin()
             platformCharacteristic.setWriteType(type.rawValue)
@@ -299,7 +303,10 @@ open class CBPeripheral: CBPeer {
 
         // `writeDescriptor(descriptor, value)` exists only on API 33+ (see `writeValue`).
         if Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU {
-            gatt.writeDescriptor(descriptor, value);
+            let status = gatt.writeDescriptor(descriptor, value)
+            if status != BluetoothStatusCodes.SUCCESS {
+                logger.warning("CBPeripheral.setNotifyValue: descriptor write could not be issued, status \(status)")
+            }
         } else {
             descriptor.setValue(value)
             if !gatt.writeDescriptor(descriptor) {
