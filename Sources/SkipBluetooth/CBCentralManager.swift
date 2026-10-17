@@ -16,6 +16,7 @@ import android.content.pm.__
 import android.bluetooth.__
 import android.bluetooth.le.__
 import android.os.ParcelUuid
+import android.os.Build
 
 public enum CBConnectionEvent: Int, @unchecked Sendable {
     case peerDisconnected = 0
@@ -193,7 +194,14 @@ open class CBCentralManager: CBManager {
             let action = intent?.action
             switch (action) {
             case BluetoothDevice.ACTION_BOND_STATE_CHANGED:
-                let device = intent?.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.self.java)
+                // The typed `getParcelableExtra(name, class)` exists only on API 33+; on Android 12
+                // and older it throws NoSuchMethodError on every bond change of any device.
+                let device: BluetoothDevice?
+                if Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU {
+                    device = intent?.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.self.java)
+                } else {
+                    device = intent?.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                }
                 let bondState = intent?.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
                 switch (bondState) {
                 case BluetoothDevice.BOND_BONDED:

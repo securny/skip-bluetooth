@@ -7,6 +7,7 @@ import Foundation
 import android.bluetooth.le.__
 import android.bluetooth.__
 import android.bluetooth.BluetoothGattCallback
+import android.os.Build
 
 public enum CBPeripheralState : Int, @unchecked Sendable {
     case disconnected = 0
@@ -262,7 +263,19 @@ open class CBPeripheral: CBPeer {
         logger.debug("CBPeripheral.writeValue: UUID is \(characteristic.uuid.uuidString)")
         logger.debug("CBPeripheral.writeValue: Data is \(data.base64EncodedString())")
         logger.debug("CBPeripheral.writeValue: Type is \(type)")
-        gatt?.writeCharacteristic(characteristic.kotlin(), data.kotlin(), type.rawValue)
+        // `writeCharacteristic(characteristic, value, writeType)` exists only on API 33+;
+        // calling it on Android 12 and older throws NoSuchMethodError and kills the process.
+        // Older releases take the value and write type from the characteristic itself.
+        if Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU {
+            gatt?.writeCharacteristic(characteristic.kotlin(), data.kotlin(), type.rawValue)
+        } else {
+            let platformCharacteristic = characteristic.kotlin()
+            platformCharacteristic.setWriteType(type.rawValue)
+            platformCharacteristic.setValue(data.kotlin())
+            if gatt?.writeCharacteristic(platformCharacteristic) != true {
+                logger.warning("CBPeripheral.writeValue: write could not be issued (API \(Build.VERSION.SDK_INT))")
+            }
+        }
     }
 
     open func setNotifyValue(_ enabled: Bool, for characteristic: CBCharacteristic) {
@@ -284,7 +297,15 @@ open class CBPeripheral: CBPeer {
         characteristic.kotlin().setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
         let value = enabled ? BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE : BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
 
-        gatt.writeDescriptor(descriptor, value);
+        // `writeDescriptor(descriptor, value)` exists only on API 33+ (see `writeValue`).
+        if Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU {
+            gatt.writeDescriptor(descriptor, value);
+        } else {
+            descriptor.setValue(value)
+            if !gatt.writeDescriptor(descriptor) {
+                logger.warning("CBPeripheral.setNotifyValue: descriptor write could not be issued (API \(Build.VERSION.SDK_INT))")
+            }
+        }
     }
 
     @available(*, unavailable)
