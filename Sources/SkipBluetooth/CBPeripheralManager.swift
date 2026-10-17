@@ -198,8 +198,9 @@ public class CBPeripheralManager: CBManager {
     }
 
     // `notifyCharacteristicChanged(device, characteristic, confirm, value)` exists only on
-    // API 33+; calling it on Android 12 and older throws NoSuchMethodError. Older releases
-    // send the value stored on the characteristic and report success as a Boolean.
+    // API 33+; calling it on Android 12 (API 31-32) throws NoSuchMethodError. There the
+    // value stored on the characteristic is sent and success is reported as a Boolean.
+    // `updateValue` still needs API 31 for `BluetoothStatusCodes`.
     private func notify(_ server: BluetoothGattServer, _ device: BluetoothDevice, _ characteristic: CBMutableCharacteristic, _ value: Data) -> Int {
         if Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU {
             return server.notifyCharacteristicChanged(device, characteristic.kotlin(), characteristic.isNotifying, value.kotlin())
