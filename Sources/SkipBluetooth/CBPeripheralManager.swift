@@ -5,6 +5,7 @@ import Foundation
 
 #if SKIP
 import android.os.ParcelUuid
+import android.os.Build
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
@@ -183,17 +184,29 @@ public class CBPeripheralManager: CBManager {
 
         if centrals == nil {
             for device in bluetoothManager?.getConnectedDevices(BluetoothProfile.GATT_SERVER) ?? [] {
-                ret = ret | server.notifyCharacteristicChanged(device, characteristic.kotlin(), characteristic.isNotifying, value.kotlin())
+                ret = ret | notify(server, device, characteristic, value)
             }
         } else {
             for central in centrals ?? [] {
-                ret = ret | server.notifyCharacteristicChanged(central.kotlin(), characteristic.kotlin(), characteristic.isNotifying, value.kotlin())
+                ret = ret | notify(server, central.kotlin(), characteristic, value)
             }
         }
 
         logger.debug("CBPeripheralManager.updateValue: Return status is \(ret)")
 
         return ret == BluetoothStatusCodes.SUCCESS
+    }
+
+    // `notifyCharacteristicChanged(device, characteristic, confirm, value)` exists only on
+    // API 33+; calling it on Android 12 and older throws NoSuchMethodError. Older releases
+    // send the value stored on the characteristic and report success as a Boolean.
+    private func notify(_ server: BluetoothGattServer, _ device: BluetoothDevice, _ characteristic: CBMutableCharacteristic, _ value: Data) -> Int {
+        if Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU {
+            return server.notifyCharacteristicChanged(device, characteristic.kotlin(), characteristic.isNotifying, value.kotlin())
+        }
+        let platformCharacteristic = characteristic.kotlin()
+        platformCharacteristic.setValue(value.kotlin())
+        return server.notifyCharacteristicChanged(device, platformCharacteristic, characteristic.isNotifying) ? BluetoothStatusCodes.SUCCESS : BluetoothStatusCodes.ERROR_UNKNOWN
     }
 
     @available(*, unavailable)
