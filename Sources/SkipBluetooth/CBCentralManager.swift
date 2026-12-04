@@ -17,6 +17,8 @@ import android.bluetooth.__
 import android.bluetooth.le.__
 import android.os.ParcelUuid
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 
 public enum CBConnectionEvent: Int, @unchecked Sendable {
     case peerDisconnected = 0
@@ -25,7 +27,13 @@ public enum CBConnectionEvent: Int, @unchecked Sendable {
 
 open class CBCentralManager: CBManager {
     private let scanDelegate = BleScanCallback(central: self)
-    private let gattDelegate = BleGattCallback(central: self)
+    private let gattHandler: Handler = Handler(Looper.getMainLooper())
+    private var activeGattCallback: BleGattCallback?
+    private var centralDelegate: CBCentralManagerDelegate?
+
+    internal func isActiveGattCallback(_ callback: BleGattCallback) -> Bool {
+        activeGattCallback === callback
+    }
 
     private lazy var bondingReceiver: BondCallback! = BondCallback { device in
         tryConnect(to: device)
@@ -40,10 +48,10 @@ open class CBCentralManager: CBManager {
 
     public var delegate: (any CBCentralManagerDelegate)? {
         get {
-            gattDelegate.centralManagerDelegate
+            centralDelegate
         } set {
+            centralDelegate = newValue
             scanDelegate.delegate = newValue
-            gattDelegate.centralManagerDelegate = newValue
         }
     }
 
@@ -230,8 +238,17 @@ open class CBCentralManager: CBManager {
 // MARK: Private functions
 extension CBCentralManager {
     func tryConnect(to device: BluetoothDevice) {
+        // Publish the new attempt before starting GATT. Serialized calls and callbacks
+        // on the main Looper keep the ownership check and delegate delivery ordered.
+        if Looper.myLooper() !== Looper.getMainLooper() {
+            _ = gattHandler.post { tryConnect(to: device) }
+            return
+        }
         logger.log("CBCentralManager.connect: connecting!")
-        pendingGatts = device.connectGatt(context, false, gattDelegate, BluetoothDevice.TRANSPORT_LE)
+        let callback = BleGattCallback(central: self)
+        activeGattCallback = callback
+        pendingGatts = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE,
+            BluetoothDevice.PHY_LE_1M_MASK, gattHandler)
     }
 }
 

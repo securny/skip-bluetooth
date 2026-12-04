@@ -28,13 +28,17 @@ internal class BleGattCallback: BluetoothGattCallback {
 
     internal var peripheral: CBPeripheral?
 
-    var centralManagerDelegate: CBCentralManagerDelegate?
     var peripheralDelegate: CBPeripheralDelegate?
 
     // Whether the link was established. CoreBluetooth reports the loss of an established
     // link through `didDisconnectPeripheral(error:)` and reserves `didFailToConnect` for
     // attempts that never connected; Android folds both into one error status.
     private var isConnected = false
+    private var didFinish = false
+
+    private var acceptsPeripheralEvents: Bool {
+        isConnected && !didFinish && central.isActiveGattCallback(self)
+    }
 
     // Set by `CBPeripheral.discoverServices` around its MTU request. `onMtuChanged` also
     // fires for exchanges the peripheral initiates (Android 13+), and those must not
@@ -47,33 +51,41 @@ internal class BleGattCallback: BluetoothGattCallback {
 
     // MARK: CBCentralManagerDelegate equivalent functions
     override func onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        guard !didFinish, central.isActiveGattCallback(self) else { return }
         if status == BluetoothGatt.GATT_SUCCESS {
             if newState == BluetoothProfile.STATE_CONNECTED {
+                guard !isConnected else { return }
                 logger.debug("GattCallback.onConnectionStateChange: Connected!")
                 isConnected = true
-                centralManagerDelegate?.centralManagerDidConnect(central, CBPeripheral(gatt, self))
-            } else {
+                central.delegate?.centralManagerDidConnect(central, CBPeripheral(gatt, self))
+            } else if newState == BluetoothProfile.STATE_DISCONNECTED {
                 logger.debug("GattCallback.onConnectionStateChange: Successfully disconnected!")
+                didFinish = true
                 isConnected = false
-                centralManagerDelegate?.centralManagerDidDisconnectPeripheral(central, CBPeripheral(gatt, self), nil)
+                let disconnectedPeripheral = peripheral ?? CBPeripheral(gatt, self)
+                central.delegate?.centralManagerDidDisconnectPeripheral(central, disconnectedPeripheral, nil)
             }
         } else if isConnected {
             // e.g. status 8 (supervision timeout) or 19 (remote terminated): the peripheral
             // was connected and the link dropped, which CoreBluetooth delivers as a
             // disconnect carrying an error.
             logger.debug("GattCallback.onConnectionStateChange: established link lost, status is \(status)")
+            didFinish = true
             isConnected = false
             let error = NSError(domain: "skip.bluetooth", code: status, userInfo: [NSLocalizedDescriptionKey: "Peripheral disconnected. Status: \(status)"])
-            centralManagerDelegate?.centralManagerDidDisconnectPeripheral(central, CBPeripheral(gatt, self), error)
+            let disconnectedPeripheral = peripheral ?? CBPeripheral(gatt, self)
+            central.delegate?.centralManagerDidDisconnectPeripheral(central, disconnectedPeripheral, error)
         } else {
+            didFinish = true
             logger.debug("GattCallback.onConnectionStateChange: status is \(status)")
             let error = NSError(domain: "skip.bluetooth", code: 1, userInfo: [NSLocalizedDescriptionKey: "Central manager failed to connect with. Status: \(status)"])
-            centralManagerDelegate?.centralManager(central, didFailToConnect: CBPeripheral(gatt, self), error: error)
+            central.delegate?.centralManager(central, didFailToConnect: CBPeripheral(gatt, self), error: error)
         }
     }
 
     // MARK: CBPeripheralDelegate equivalent functions
     override func onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+        guard acceptsPeripheralEvents else { return }
         // `CBPeripheral.discoverServices` requests the MTU first and defers discovery to
         // here. Discover regardless of status: a refused exchange simply keeps MTU 23.
         if status == BluetoothGatt.GATT_SUCCESS {
@@ -87,6 +99,7 @@ internal class BleGattCallback: BluetoothGattCallback {
     }
 
     override func onServicesDiscovered(gatt: BluetoothGatt, state: Int) {
+        guard acceptsPeripheralEvents else { return }
         guard let peripheral = peripheral else {
             logger.warning("BleGattCallback.onServicesDiscovered: Improper API usage -- peripheral must be set")
             return
@@ -105,6 +118,7 @@ internal class BleGattCallback: BluetoothGattCallback {
     }
 
     override func onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, state: Int ) {
+        guard acceptsPeripheralEvents else { return }
         guard let peripheral = peripheral else {
             logger.warning("BluetoothGattCallback.onCharacteristicsRead: Improper API usage -- peripheral must be set")
             return
@@ -147,6 +161,7 @@ internal class BleGattCallback: BluetoothGattCallback {
     }
 
     override func onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, state: Int) {
+        guard acceptsPeripheralEvents else { return }
         guard let peripheral = peripheral else {
             logger.warning("BluetoothGattCallback.onCharacteristicsWrite: Improper API usage -- peripheral must be set")
             return
@@ -166,6 +181,7 @@ internal class BleGattCallback: BluetoothGattCallback {
     }
 
     override func onDescriptorRead(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, state: Int, value: ByteArray) {
+        guard acceptsPeripheralEvents else { return }
         guard let peripheral = peripheral else {
             logger.warning("BluetoothGattCallback.onDescriptorRead: Improper API usage -- peripheral must be set")
             return
@@ -196,6 +212,7 @@ internal class BleGattCallback: BluetoothGattCallback {
     }
 
     override func onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, state: Int) {
+        guard acceptsPeripheralEvents else { return }
         guard let peripheral = peripheral else {
             logger.warning("BluetoothGattCallback.onDescriptorWrite: Improper API usage -- peripheral must be set")
             return
@@ -219,6 +236,7 @@ internal class BleGattCallback: BluetoothGattCallback {
     }
 
     override func onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+        guard acceptsPeripheralEvents else { return }
         guard let peripheral = peripheral else {
             logger.warning("BluetoothGattCallback.onCharacteristicsChanged: Improper API usage -- peripheral must be set")
             return
