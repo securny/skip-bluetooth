@@ -341,7 +341,7 @@ public class CBPeripheralManager: CBManager {
         }
 
         override func onExecuteWrite(device: BluetoothDevice?, requestId: Int, execute: Bool) {
-            guard execute else {
+            guard execute, let device else {
                 return
             }
 
